@@ -1,0 +1,81 @@
+---
+title: "Statistical programming HW"
+author: "Беркович Ян"
+date: "2025-11-01"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE)
+
+
+library(readxl)
+library(openxlsx)
+library(tidyverse)
+
+```
+
+## Подгрузка данных
+
+
+```{r data}
+
+
+MH_MEDICALHISTORY <- read_excel("SDTM/MH_MEDICALHISTORY.xlsx")
+ADSL <- read_excel("ADaM-like/ADSL.xlsx")
+```
+
+
+## Вытаскиваем переменные из ADSL
+```{r}
+ADSL_mod <- ADSL %>% 
+  select(USUBJID, TRTP, TRTPN)
+```
+## Вытаскиваем нужные переменные из MH.
+
+MHENDTC - NA, согласно спецификации - необязательна, пропускаем
+
+MHTERM согласно спецификации, обязательна, но строчки с NA - удаляем
+
+MHSTDTC - долго не мог понять как отловить даты и дополнить нужным образом.
+```{r}
+MH_mod <- MH_MEDICALHISTORY %>% 
+   mutate(USUBJID = str_c(STUDYID, SUBJID, sep = "-")) %>% 
+  left_join(ADSL_mod, by = "USUBJID") %>% 
+  select(STUDYID, USUBJID, TRTP, TRTPN, MHSEQ, MHCAT, MHTERM, MHDECOD, MHBODSYS, MHSTDTC, MHENRTPT, MHENDTC) %>% 
+  filter(!is.na(MHTERM) & !MHENRTPT == "U") %>% 
+  mutate(
+    ASTDT = case_when(
+      str_length(MHSTDTC) == 4 ~ str_c(MHSTDTC, "-01-01"),
+      str_length(MHSTDTC) == 7 ~ str_c(MHSTDTC, "-01"),
+      TRUE ~ MHSTDTC),
+    ASTDTF = case_when(
+      is.na(MHSTDTC) ~ "Y",
+      str_length(MHSTDTC) == 4 ~ "M",
+      str_length(MHSTDTC) == 7 ~ "D",
+    ),
+    AENDT = case_when(
+      MHENRTPT == "ONGOING" ~ "",   # согласно спецификации, если ongoing - ставим пустое значение
+      str_length(MHENDTC) == 4 ~ str_c(MHENDTC, "-01-01"),
+      str_length(MHENDTC) == 7 ~ str_c(MHENDTC, "-01"),
+    ),
+    AENDTF = case_when(
+      # MHENRTPT == "ONGOING" ~ "", #в спецификации не указано что ставить если нет импутации, NA или пустую строку. Сейчас ставится NA, если включить эту строку - пустая строка.
+      is.na(MHENRTPT) ~ "Y",
+      str_length(MHENRTPT) == 4 ~ "M",
+      str_length(MHENRTPT) == 7 & !MHENRTPT == "ONGOING" ~ "D",
+    ),
+    MHENRF = case_when(
+      MHENRTPT == "ONGOING" ~ "ONGOING",
+      TRUE ~ MHENRTPT
+    ) ) %>% 
+ select (STUDYID, USUBJID, TRTP, TRTPN, MHSEQ, MHCAT, MHTERM, MHDECOD, MHBODSYS, MHSTDTC, ASTDT, ASTDTF, MHENDTC, AENDT, AENDTF, MHENRTPT, MHENRF)
+  
+
+```
+
+## Сохраняем в xlsx
+
+``` {r save xlsx}
+write.xlsx(MH_mod, file = "ADMH.xlsx")
+```
